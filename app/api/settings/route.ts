@@ -35,12 +35,28 @@ export async function GET() {
 export async function PATCH(req: NextRequest) {
   const c = await cookies()
   if (c.get("admin_session")?.value !== "ok") return new NextResponse("Unauthorized", { status: 401 })
-  const body = await req.json().catch(() => null)
-  if (!body) return new NextResponse("Invalid JSON", { status: 400 })
+
+  let body: any = null
+  try {
+    body = await req.json()
+  } catch {
+    return new NextResponse("Invalid JSON", { status: 400 })
+  }
+  if (!body || typeof body !== "object") return new NextResponse("Invalid JSON", { status: 400 })
 
   const supabase = createAdminClient()
-  for (const [key, value] of Object.entries(body)) {
-    await supabase.from("settings").upsert({ key, value }, { onConflict: "key" })
+
+  const rows = Object.entries(body).map(([key, raw]) => {
+    const value = key === "payable_per_member" ? Number(raw ?? 60) : (raw ?? "")
+    return { key, value }
+  })
+
+  const { error } = await supabase.from("settings").upsert(rows, { onConflict: "key" })
+  if (error) {
+    // You can temporarily enable the debug line below if needed.
+    // console.log("[v0] /api/settings PATCH upsert error:", error.message)
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   }
-  return NextResponse.json({ ok: true })
+
+  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } })
 }

@@ -266,17 +266,32 @@ async function saveSettings(formData: FormData) {
   "use server"
   const c = await cookies()
   if (c.get("admin_session")?.value !== "ok") return
+
   const supabase = createAdminClient()
 
-  const upserts = [
-    { key: "event_title", value: formData.get("event_title") },
-    { key: "event_description", value: formData.get("event_description") },
-    { key: "event_video_url", value: formData.get("event_video_url") },
-    { key: "payment_qr_url", value: formData.get("payment_qr_url") },
-    { key: "payable_per_member", value: Number(formData.get("payable_per_member") || 60) },
+  // Coerce and sanitize inputs
+  const event_title = String(formData.get("event_title") ?? "")
+  const event_description = String(formData.get("event_description") ?? "")
+  const event_video_url = String(formData.get("event_video_url") ?? "")
+  const payment_qr_url = String(formData.get("payment_qr_url") ?? "")
+  const payable_per_member = Number(formData.get("payable_per_member") ?? 60)
+
+  const rows = [
+    { key: "event_title", value: event_title },
+    { key: "event_description", value: event_description },
+    { key: "event_video_url", value: event_video_url },
+    { key: "payment_qr_url", value: payment_qr_url },
+    { key: "payable_per_member", value: payable_per_member },
   ]
-  for (const row of upserts) {
-    await supabase.from("settings").upsert({ key: row.key, value: row.value }, { onConflict: "key" })
+
+  // Single batched upsert for consistency
+  const { error } = await supabase.from("settings").upsert(rows, { onConflict: "key" })
+  if (error) {
+    // You can temporarily enable the debug line below if needed.
+    // console.log("[v0] saveSettings upsert error:", error.message)
+    throw new Error("Failed to save settings")
   }
+
+  // Revalidate admin page; public readers fetch /api/settings with no-store
   revalidatePath("/admin007")
 }
